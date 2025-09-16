@@ -1,33 +1,3 @@
-/*
- * Copyright (c) 2013, 2014, Oracle and/or its affiliates. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *   - Redistributions of source code must retain the above copyright
- *     notice, this list of conditions and the following disclaimer.
- *
- *   - Redistributions in binary form must reproduce the above copyright
- *     notice, this list of conditions and the following disclaimer in the
- *     documentation and/or other materials provided with the distribution.
- *
- *   - Neither the name of Oracle nor the names of its
- *     contributors may be used to endorse or promote products derived
- *     from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
- * IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
- * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
- * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR
- * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
- * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
- * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
- * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
- * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
- * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
- * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- */
 package demo.parallel;
 
 
@@ -64,20 +34,7 @@ import static java.lang.Math.*;
 import javafx.beans.property.BooleanProperty;
 import javafx.concurrent.Worker;
 import javafx.scene.control.ProgressIndicator;
-
-
-/**
- * UI main class for MandelbrotSet demo.
- * 
- * <p><i>
- * This source code is provided to illustrate the usage of a given feature
- * or technique and has been deliberately simplified. Additional steps
- * required for a production-quality application, such as security checks,
- * input validation and proper error handling, might not be present in
- * this sample code.</i>
- * 
- * @author Alexander Kouznetsov, Tristan Yan
- */
+import javafx.scene.input.MouseButton;
 public class Main extends Application {
 
     /**
@@ -219,6 +176,8 @@ public class Main extends Application {
      * Instance of current flying animation
      */
     private FlyingAnimation flyingAnimation;
+    private Label coordinatesLabel;
+    private boolean showCoordinates = false;
 
     /**
      * Creates control pane controls on top
@@ -327,6 +286,57 @@ public class Main extends Application {
         });
         global = new Position(position);
 
+        coordinatesLabel = new Label();
+        coordinatesLabel.setStyle("-fx-text-fill: white; -fx-background-color: rgba(0,0,0,0.7); -fx-padding: 5px;");
+        coordinatesLabel.setVisible(false);
+
+        render(() -> {
+            wiGlobalSnapshot = new WritableImage(wiOffscreen.getPixelReader(), (int) winWidth, (int) winHeight);
+            ivGlobalSnapshot.setImage(wiGlobalSnapshot);
+            flyToPosition(minR, minI, maxR, maxI);
+        });
+
+        global = new Position(position);
+
+        canvas.setOnMouseMoved(e -> {
+            if (showCoordinates) {
+                double x = e.getX();
+                double y = e.getY();
+                double real = position.getMinReal() + x * position.scale;
+                double imag = position.getMinImg() + y * position.scale;
+                coordinatesLabel.setText(String.format("X: %.1f, Y: %.1f\nReal: %.6f\nImag: %.6f",
+                        x, y, real, imag));
+            }
+        });
+
+        canvas.setOnMouseClicked(e -> {
+            if (showCoordinates && e.getButton() == MouseButton.PRIMARY) {
+                double x = e.getX();
+                double y = e.getY();
+                double real = position.getMinReal() + x * position.scale;
+                double imag = position.getMinImg() + y * position.scale;
+
+                System.out.println("=== КООРДИНАТЫ ТОЧКИ ===");
+                System.out.println("Пиксели: X=" + x + ", Y=" + y);
+                System.out.println("Комплексные: Real=" + real + ", Imag=" + imag);
+                System.out.println("Масштаб: " + position.scale);
+                System.out.println("======================");
+
+                coordinatesLabel.setText("Записано в консоль!\nReal: " + String.format("%.6f", real));
+            }
+        });
+
+        canvas.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.C) {
+                showCoordinates = !showCoordinates;
+                coordinatesLabel.setVisible(showCoordinates);
+                if (showCoordinates) {
+                    coordinatesLabel.setText("Режим координат включен\nДвигайте мышью\nКликните для записи");
+                }
+            }
+        });
+
+
         /**
          * When user triggered scroll event, we zoom in/out windows by given
          * direction. Here scroll down means zoom out, scroll up means zoom in
@@ -343,7 +353,6 @@ public class Main extends Application {
             t.consume();
         });
 
-        //Fetch position when Mouse pressed
         canvas.setOnMousePressed(e -> {
             if (disable.get()) {
                 return;
@@ -366,30 +375,29 @@ public class Main extends Application {
         snapshotParameters.setTransform(antiTranslate);
         snapshotParameters.setFill(Color.BLACK);
 
-        //Fetch position when Mouse released
         canvas.setOnMouseReleased(e -> {
             if (disable.get()) {
                 return;
             }
             double moveX = Math.min(Math.max(e.getSceneX() - gestureX, -winWidth), winWidth * 2);
             double moveY = Math.min(Math.max(e.getSceneY() - gestureY, -winHeight), winHeight * 2);
-            //Only redraw when there is a movement
             if (moveX != 0 || moveY != 0) {
                 handleContentMoved(moveX, moveY);
             }
             e.consume();
         });
 
-        rootPane = new Pane(canvas, controlPane) {
-
+        rootPane = new Pane(canvas, controlPane, coordinatesLabel) {
             {
                 setBackground(Background.EMPTY);
             }
-
             @Override
             protected void layoutChildren() {
                 super.layoutChildren();
                 controlPane.setLayoutX((rootPane.getWidth() - controlPane.getLayoutBounds().getWidth()) / 2);
+
+                coordinatesLabel.setLayoutX(rootPane.getWidth() - coordinatesLabel.getWidth() - 10);
+                coordinatesLabel.setLayoutY(rootPane.getHeight() - coordinatesLabel.getHeight() - 10);
             }
         };
 
@@ -407,16 +415,20 @@ public class Main extends Application {
         clearComparisonValues();
         switch (loc) {
             case 0:
-                flyToPosition(-2.4451320039285465, -1.3061943784663503, 0.9425352568739851, 1.2879652356695286);
+
+                flyToPosition(-2.5, -2.0, 2.5, 2.0);
                 break;
             case 1:
-                flyToPosition(-1.4831212866723549, -0.026946715467747517, -1.4831211655199326, -0.026946649881416845);
+
+                flyToPosition(-1.0, -1.0, 0.0, 0.0);
                 break;
             case 2:
-                flyToPosition(-0.6512456310112382, -0.4797642161720457, -0.651219785161165, -0.4797444243048724);
+
+                flyToPosition(0.2, -0.5, 0.8, 0.1);
                 break;
             case 3:
-                flyToPosition(0.38835929484388515, -0.23577130937499838, 0.39102329484388804, -0.2337313093749984);
+
+                flyToPosition(-0.8, -0.4, -0.2, 0.2);
                 break;
         }
     }
@@ -489,7 +501,6 @@ public class Main extends Application {
         double maxR = Math.min(position.getMaxReal(), oldMaxR);
         double maxI = Math.min(position.getMaxImg(), oldMaxI);
 
-        // x = (re - minR) / scale
         double sx = Math.max(0, (minR - oldMinR) / oldScale);
         double sy = Math.max(0, (minI - oldMinI) / oldScale);
         double sw = Math.min(winWidth, (maxR - oldMinR) / oldScale) - sx;
@@ -562,11 +573,9 @@ public class Main extends Application {
         double maxI = minI + position.scale * winHeight;
         setPosition(minR, minI, maxR, maxI);
 
-        // make sure global snapshot is centered
         ivGlobalSnapshot.setLayoutX((winWidth - ivGlobalSnapshot.getLayoutBounds().getWidth()) / 2);
         ivGlobalSnapshot.setLayoutY((winHeight - ivGlobalSnapshot.getLayoutBounds().getHeight()) / 2);
 
-        // all coordinates in "after move" coordinate space
         double minX = Math.max(0, -moveX);
         double minY = Math.max(0, -moveY);
         double maxX = Math.min(winWidth, -moveX + oldWidth);
@@ -666,7 +675,6 @@ public class Main extends Application {
      * @param fast true to disable antialiasing
      */
     private void render(boolean compareMode, boolean parallel, Runnable onDone, double minX, double minY, double maxX, double maxY, boolean fast) {
-        // double checking
         stopTask();
 
         task = new MandelbrotSetTask(parallel, wiOffscreen.getPixelWriter(),
@@ -702,12 +710,14 @@ public class Main extends Application {
     @Override public void start(Stage primaryStage) {
         stageTitle = primaryStage.titleProperty();
 
-        double minR = -2.4451320039285465;
-        double maxR = 0.9425352568739851;
-        double minI = -1.3061943784663503;
-        double maxI = 1.2879652356695286;
+        double minR = -2.5;
+        double maxR = 2.5;
+        double minI = -2.0;
+        double maxI = 2.0;
+
         winWidth = 800.0;
         winHeight = 600.0;
+
         setPosition(minR, minI, maxR, maxI);
 
         final Parameters params = getParameters();
@@ -741,7 +751,7 @@ public class Main extends Application {
                 return;
             }
         }
-        
+
         Scene scene = new Scene(createContent(minR, minI, maxR, maxI), MandelbrotSetTask.colors[1]);
         scene.setOnKeyPressed(t -> {
             if (t.getCode() == KeyCode.I) {
@@ -1000,17 +1010,13 @@ public class Main extends Application {
                     Math.max(from.getMaxReal(), to.getMaxReal()),
                     Math.max(from.getMaxImg(), to.getMaxImg()));
 
-            // Bezier curve control points
-            // double p0x = 0;
             double p0y = from.scale;
             p2x = 1;
             double p2y = to.scale;
             double py = middle.scale;
             double p1y = py + sqrt((p0y - py) * (p2y - py));
             p1x = (p0y - p1y) / (p2y - 2 * p1y + p0y);
-            // double p1x = 0.5;
 
-            // Parameters to solve bezier curve equation for y -> t
             double a = p0y;
             double b = p1y;
             double c = p2y;
@@ -1146,13 +1152,11 @@ public class Main extends Application {
         }
 
         private void solveXfromY(double y) {
-            // Solving for t
             double t1 = (w + sqrt(v + y * u)) / u;
             double t2 = (w - sqrt(v + y * u)) / u;
             double t = phase == 0 ? t1 : t2;
             double x = 2 * t * (1 - t) * p1x + t * t * p2x;
 
-            // animated position
             real = from.real * (1 - x) + to.real * x;
             img = from.img * (1 - x) + to.img * x;
         }
